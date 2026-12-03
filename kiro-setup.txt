@@ -1,0 +1,218 @@
+#!/bin/bash
+set -e
+cd "$(find ~ -maxdepth 4 -type d -name salon-whatsapp-assistant 2>/dev/null | head -1)" || { echo "ERROR: could not find the salon-whatsapp-assistant folder"; exit 1; }
+echo "Found project at: $(pwd)"
+mkdir -p ".kiro/specs/whatsapp-salon-assistant"
+cat > ".kiro/specs/whatsapp-salon-assistant/design.md" <<'KIROEOF0'
+# Design: WhatsApp Salon Assistant
+
+## Overview
+One small TypeScript service. A channel adapter turns incoming messages (Twilio WhatsApp webhook or web chat) into a common message shape. An agent loop calls an LLM with tools. Tools read the salon config and Google Calendar. Replies go back through the same channel.
+
+## Architecture
+WhatsApp customer -> Twilio webhook (POST /webhook/whatsapp) -> Agent core -> Tools -> Google Calendar
+Web chat (GET /) -> POST /api/chat -> Agent core (same code path)
+
+## Stack
+- Node 20, TypeScript, Express
+- Twilio WhatsApp sandbox for the demo (swap to WhatsApp Business API later)
+- LLM with tool calling (one provider, behind a small interface)
+- Google Calendar API with a service account
+- Vitest for tests
+- Deploy to Render, Railway or Fly.io free tier for the public URL
+
+## Components
+1. channels/whatsapp.ts: validates the Twilio signature, maps the payload to a Message, sends the reply.
+2. channels/web.ts: serves the chat page and the /api/chat endpoint.
+3. agent/agent.ts: builds the prompt from steering-style rules and salon config, runs the tool loop, caps at 5 tool calls per message.
+4. agent/tools.ts: list_services, get_hours, find_free_slots, create_booking, find_booking, cancel_booking, handover_to_owner.
+5. calendar/calendar.ts: thin wrapper over Google Calendar (free/busy, insert, delete). Owns all time-zone logic in Asia/Kuala_Lumpur.
+6. config/salon.json: name, address, hours, services (name, minutes, price_rm), buffer minutes.
+7. store/sessions.ts: short conversation history per phone number, in memory, trimmed to the last 20 messages.
+8. jobs/reminders.ts: a timer that scans the next 24 hours and sends one reminder per booking.
+
+## Data models
+- Message: { channel, from, text, receivedAt }
+- Service: { id, name, minutes, priceRm }
+- Booking (stored as a calendar event): title "Service - Name", start, end, extendedProperties.private { phone, serviceId }
+
+## Error handling
+- Calendar API failure: apologise, do not claim a booking was made, flag for the owner.
+- LLM failure or timeout: send a short fallback and log it.
+- Unknown service or past date: ask again, never guess.
+
+## Testing strategy
+- Unit tests: slot finding (opening hours, buffers, overlaps), config validation.
+- Agent tests with a fake LLM and a fake calendar: book, conflict, cancel, unknown question.
+- One manual end-to-end run on real WhatsApp, recorded for the demo.
+KIROEOF0
+echo "wrote .kiro/specs/whatsapp-salon-assistant/design.md"
+mkdir -p ".kiro/specs/whatsapp-salon-assistant"
+cat > ".kiro/specs/whatsapp-salon-assistant/requirements.md" <<'KIROEOF1'
+# Requirements: WhatsApp Salon Assistant
+
+## Introduction
+A WhatsApp assistant for ONE Malaysian hair salon ("Salon Mawar", a sample tenant). It answers customer enquiries and books appointments through chat. Customers write in English, Bahasa Malaysia or Manglish. The owner configures services, prices and hours in one JSON file and sees bookings in Google Calendar. Out of scope: payments, multi-branch, staff rostering, marketing broadcasts.
+
+## Glossary
+- Customer: a person messaging the salon on WhatsApp.
+- Owner: the salon owner who manages config and the calendar.
+- Service: a bookable item with a name, duration in minutes and price in RM.
+- Slot: a free time window on the calendar long enough for a service.
+
+## Requirement 1: Answer enquiries
+**User story:** As a customer, I want quick answers about services, prices and opening hours, so that I do not have to wait for the owner to reply.
+
+#### Acceptance criteria
+1. WHEN a customer asks about services or prices THEN the system SHALL reply with matching items from the salon config, with prices in RM.
+2. WHEN a customer asks about opening hours or location THEN the system SHALL reply from the config.
+3. WHEN a question cannot be answered from the config THEN the system SHALL say so and offer to pass the question to the owner, and SHALL NOT invent an answer.
+4. WHEN a customer writes in English, Bahasa Malaysia or mixed language THEN the system SHALL reply in the language the customer used.
+
+## Requirement 2: Book an appointment
+**User story:** As a customer, I want to book a service for a time that suits me, so that I get a confirmed slot without calling.
+
+#### Acceptance criteria
+1. WHEN a customer asks to book THEN the system SHALL collect service, preferred date and time, and name, asking only for what is missing.
+2. WHEN the requested time is free THEN the system SHALL create a Google Calendar event and reply with a confirmation (service, date, time, price).
+3. WHEN the requested time is taken or outside opening hours THEN the system SHALL offer the three nearest free slots instead.
+4. WHEN a booking is created THEN the system SHALL NOT double-book a slot that overlaps an existing event.
+5. IF the booking request has no valid service THEN the system SHALL ask the customer to choose from the service list.
+
+## Requirement 3: Change or cancel
+**User story:** As a customer, I want to reschedule or cancel by chat, so that the salon is not left with a no-show.
+
+#### Acceptance criteria
+1. WHEN a customer asks to cancel THEN the system SHALL find their upcoming booking by WhatsApp number and, after the customer confirms, delete the calendar event.
+2. WHEN a customer asks to reschedule THEN the system SHALL apply Requirement 2 to the new time and release the old slot only after the new one is confirmed.
+
+## Requirement 4: Reminders
+**User story:** As an owner, I want customers reminded the day before, so that fewer people forget.
+
+#### Acceptance criteria
+1. WHEN a booking is 24 hours away THEN the system SHALL send one WhatsApp reminder with a reply option to confirm or cancel.
+
+## Requirement 5: Owner handover
+**User story:** As an owner, I want to see what the assistant did and take over when needed.
+
+#### Acceptance criteria
+1. WHEN a booking is created, changed or cancelled THEN the system SHALL log it with timestamp and customer number.
+2. WHEN a customer asks for a human, or the assistant fails twice in a row THEN the system SHALL tell the customer the owner will reply, and flag the chat as needing a human.
+
+## Requirement 6: Judge-friendly demo
+**User story:** As a hackathon judge, I want to try the assistant without a WhatsApp setup, so that I can test it in two minutes.
+
+#### Acceptance criteria
+1. WHEN a judge opens the public app URL THEN the system SHALL show a web chat that talks to the same assistant logic as WhatsApp.
+2. WHEN the web chat is used THEN the system SHALL use a separate demo calendar so that no real data is touched.
+3. The README SHALL explain how to run the app locally and how to connect Twilio WhatsApp.
+
+## Requirement 7: Privacy
+**User story:** As a customer, I want my details handled carefully.
+
+#### Acceptance criteria
+1. The system SHALL store only WhatsApp number, name, and booking details.
+2. The system SHALL keep all API keys in environment variables and SHALL NOT commit them.
+KIROEOF1
+echo "wrote .kiro/specs/whatsapp-salon-assistant/requirements.md"
+mkdir -p ".kiro/specs/whatsapp-salon-assistant"
+cat > ".kiro/specs/whatsapp-salon-assistant/tasks.md" <<'KIROEOF2'
+# Implementation plan
+
+- [ ] 1. Project setup
+  - Express + TypeScript skeleton, Vitest, lint, .env.example, health route
+  - _Requirements: 6.3, 7.2_
+- [ ] 2. Salon config and validation
+  - salon.json with 6 services and opening hours, loader with schema checks
+  - _Requirements: 1.1, 1.2_
+- [ ] 3. Calendar wrapper and slot finder
+  - [ ] 3.1 Free/busy lookup with opening hours and buffers
+  - [ ] 3.2 Create and delete events, tests for overlaps
+  - _Requirements: 2.2, 2.3, 2.4_
+- [ ] 4. Agent core and tools
+  - [ ] 4.1 Tool definitions and handlers
+  - [ ] 4.2 Agent loop with tool-call cap and language matching
+  - [ ] 4.3 Fake-LLM tests: enquiry, book, conflict, cancel, unknown question
+  - _Requirements: 1.1-1.4, 2.1-2.5, 3.1, 3.2_
+- [ ] 5. Web chat channel
+  - Chat page, /api/chat, demo calendar
+  - _Requirements: 6.1, 6.2_
+- [ ] 6. WhatsApp channel
+  - Twilio webhook, signature check, reply sending
+  - _Requirements: 1.1, 2.2_
+- [ ] 7. Handover and audit log
+  - handover tool, log lines for every booking change
+  - _Requirements: 5.1, 5.2_
+- [ ] 8. Reminders
+  - 24-hour reminder job, confirm/cancel reply
+  - _Requirements: 4.1_
+- [ ] 9. Deploy and docs
+  - Public URL, README with run steps and Twilio setup, judge test instructions
+  - _Requirements: 6.1, 6.3_
+KIROEOF2
+echo "wrote .kiro/specs/whatsapp-salon-assistant/tasks.md"
+mkdir -p ".kiro/steering"
+cat > ".kiro/steering/conversation-style.md" <<'KIROEOF3'
+---
+inclusion: fileMatch
+fileMatchPattern: "src/agent/prompts.ts"
+---
+# Conversation style
+- Warm, brief, no corporate phrasing. Use "boleh" and "lah" sparingly and only if the customer does.
+- Always repeat the service, date, time and RM price before confirming.
+- Ask one question at a time.
+- Offer exactly three slot options when the requested time is unavailable.
+- When unsure, hand over to the owner instead of guessing.
+KIROEOF3
+echo "wrote .kiro/steering/conversation-style.md"
+mkdir -p ".kiro/steering"
+cat > ".kiro/steering/product.md" <<'KIROEOF4'
+# Product
+We build a WhatsApp assistant for ONE business type: a small Malaysian hair salon. It does two jobs only: answer enquiries and book, change or cancel appointments.
+
+## Rules
+- Never add features outside those two jobs. Say no to payments, loyalty, marketing and multi-branch.
+- Customers write English, Bahasa Malaysia and Manglish. Reply in the customer's language, short and friendly, max 3 sentences per message.
+- Prices are in RM. Times are 12-hour with am/pm in Asia/Kuala_Lumpur.
+- If the answer is not in config/salon.json, say you do not know and offer to ask the owner. Never invent prices, hours or availability.
+- Never say a booking is confirmed until the calendar call has succeeded.
+KIROEOF4
+echo "wrote .kiro/steering/product.md"
+mkdir -p ".kiro/steering"
+cat > ".kiro/steering/structure.md" <<'KIROEOF5'
+# Structure
+src/channels/   whatsapp.ts, web.ts (adapters only, no business logic)
+src/agent/      agent.ts, tools.ts, llm.ts, prompts.ts
+src/calendar/   calendar.ts (all Google Calendar access)
+src/config/     salon.json, loader.ts
+src/jobs/       reminders.ts
+test/           mirrors src/, one test file per module
+- Business logic never lives in a channel adapter.
+- One exported function per tool in tools.ts, each with a zod schema and a unit test.
+- Keep files under 200 lines. Prefer small pure functions for slot logic.
+KIROEOF5
+echo "wrote .kiro/steering/structure.md"
+mkdir -p ".kiro/steering"
+cat > ".kiro/steering/tech.md" <<'KIROEOF6'
+# Tech stack
+- Node 20, TypeScript strict mode, Express, Vitest. No other web framework.
+- Twilio for WhatsApp (sandbox now). Google Calendar API via googleapis with a service account.
+- One LLM provider behind the LlmClient interface in src/agent/llm.ts. Do not call the provider SDK from anywhere else.
+- Dates: use Luxon with zone Asia/Kuala_Lumpur. Never use bare Date for business logic.
+- Validate all external input (webhooks, config) with zod.
+- Secrets only from environment variables. Update .env.example when adding one. Never commit .env.
+KIROEOF6
+echo "wrote .kiro/steering/tech.md"
+mkdir -p ".kiro/steering"
+cat > ".kiro/steering/testing.md" <<'KIROEOF7'
+# Testing
+- Every task in tasks.md ends with passing Vitest tests before it is marked done.
+- Use fakes for the LLM and the calendar. Tests must never call real APIs.
+- Slot logic needs cases for: outside hours, overlap, buffer, past date, midnight, public holiday closed day.
+- Name tests as behaviour: "offers 3 nearest slots when requested time is taken".
+KIROEOF7
+echo "wrote .kiro/steering/testing.md"
+git add -A
+git commit -m "Add Kiro steering and specs" || echo "nothing to commit"
+git push || echo "PUSHFAILED"
+echo "DONE"

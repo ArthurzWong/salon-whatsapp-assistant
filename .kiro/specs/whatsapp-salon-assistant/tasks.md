@@ -1,0 +1,32 @@
+# Implementation plan
+
+- [ ] 1. Project setup
+  - Express + TypeScript skeleton, Vitest, lint, .env.example, health route
+  - _Requirements: 6.3, 7.2_
+- [ ] 2. Salon config and validation
+  - salon.json with 6 services and opening hours, loader with schema checks
+  - _Requirements: 1.1, 1.2_
+- [ ] 3. Calendar wrapper and slot finder
+  - [ ] 3.1 Free/busy lookup with opening hours and buffers
+  - [ ] 3.2 Create and delete events, tests for overlaps
+  - _Requirements: 2.2, 2.3, 2.4_
+- [ ] 4. Agent core and tools
+  - [ ] 4.1 Tool definitions and handlers
+  - [ ] 4.2 Agent loop with tool-call cap and language matching
+  - [ ] 4.3 Fake-LLM tests: enquiry, book, conflict, cancel, unknown question
+  - _Requirements: 1.1-1.4, 2.1-2.5, 3.1, 3.2_
+- [ ] 5. Web chat channel
+  - Chat page, /api/chat, demo calendar
+  - _Requirements: 6.1, 6.2_
+- [ ] 6. WhatsApp channel
+  - Twilio webhook, signature check, reply sending
+  - _Requirements: 1.1, 2.2_
+- [ ] 7. Handover and audit log
+  - handover tool, log lines for every booking change
+  - _Requirements: 5.1, 5.2_
+- [ ] 8. Reminders
+  - 24-hour reminder job, confirm/cancel reply
+  - _Requirements: 4.1_
+- [ ] 9. Deploy and docs
+  - Public URL, README with run steps and Twilio setup, judge test instructions
+  - _Requirements: 6.1, 6.3_
