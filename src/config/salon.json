@@ -1,0 +1,23 @@
+{
+  "name": "Salon Mawar",
+  "address": "123 Jalan Merdeka, 50000 Kuala Lumpur, Malaysia",
+  "phone": "+603-1234 5678",
+  "openingHours": {
+    "monday": { "open": "09:00", "close": "18:00" },
+    "tuesday": { "open": "09:00", "close": "18:00" },
+    "wednesday": { "open": "09:00", "close": "18:00" },
+    "thursday": { "open": "09:00", "close": "18:00" },
+    "friday": { "open": "09:00", "close": "18:00" },
+    "saturday": { "open": "09:00", "close": "16:00" },
+    "sunday": { "open": null, "close": null }
+  },
+  "services": [
+    { "id": "haircut", "name": "Haircut", "minutes": 30, "priceRm": 25 },
+    { "id": "hair-wash", "name": "Hair Wash & Style", "minutes": 45, "priceRm": 35 },
+    { "id": "hair-dye", "name": "Hair Dye", "minutes": 90, "priceRm": 80 },
+    { "id": "beard-trim", "name": "Beard Trim", "minutes": 20, "priceRm": 20 },
+    { "id": "facial", "name": "Facial Treatment", "minutes": 60, "priceRm": 120 },
+    { "id": "full-hair", "name": "Full Hair Styling", "minutes": 120, "priceRm": 150 }
+  ],
+  "bufferMinutes": 15
+}
